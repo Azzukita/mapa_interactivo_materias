@@ -1,0 +1,65 @@
+# Plan de estudios 2024 - Cientista de Datos en Organizaciones (UNLP)
+# Facultad de Informática + Facultad de Ciencias Económicas
+#
+# "correlativas" contiene SOLO las correlativas inmediatas, tal como figuran en la
+# tabla del plan (sección 7). Las demás se derivan del grafo.
+
+carrera: "Ciencia de Datos en Organizaciones"
+titulo: "Cientista de Datos en Organizaciones"
+plan: 2024
+
+reglas:
+  # Para CURSAR Y alcanza con tener la CURSADA aprobada de sus correlativas
+  # (aunque les falte el final). Si Y se promociona pero a alguna correlativa
+  # le falta el final, Y queda "promocionada sin validar" hasta aprobarlo.
+  # Para RENDIR EL FINAL de Y se necesitan los finales de sus correlativas.
+  pps:
+    materia: O408
+    minimo_aprobadas: 13   # aprobadas con final, o promocionadas validadas
+    cuentan_ingles: true
+    cuenta_optativa: true
+    requiere: [O208]       # Inglés aprobado es obligatorio para la PPS
+    horas: 100
+
+materias:
+  # ---------------- 1er año ----------------
+  - {id: I101, nombre: "Algoritmos y Programación I",        anio: 1, semestre: 1, area: informatica, tipo: obligatoria, correlativas: []}
+  - {id: X102, nombre: "Matemática A",                       anio: 1, semestre: 1, area: matematica,  tipo: obligatoria, correlativas: []}
+  - {id: E103, nombre: "Gestión de las Organizaciones",      anio: 1, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: []}
+  - {id: I104, nombre: "Algoritmos y Programación II",       anio: 1, semestre: 2, area: informatica, tipo: obligatoria, correlativas: [I101]}
+  - {id: X105, nombre: "Matemática B",                       anio: 1, semestre: 2, area: matematica,  tipo: obligatoria, correlativas: [X102]}
+  - {id: E106, nombre: "Economía y Medición Económica",      anio: 1, semestre: 2, area: economicas,  tipo: obligatoria, correlativas: [X102, E103]}
+
+  # ---------------- 2do año ----------------
+  - {id: I201, nombre: "Taller de Lenguajes",                              anio: 2, semestre: 1, area: informatica, tipo: obligatoria, correlativas: [I104]}
+  - {id: I202, nombre: "Introducción a Base de Datos",                     anio: 2, semestre: 1, area: informatica, tipo: obligatoria, correlativas: [I104]}
+  - {id: E203, nombre: "Contabilidad e Interpretación de Estados Contables", anio: 2, semestre: 1, area: economicas, tipo: obligatoria, correlativas: [E106]}
+  - {id: X204, nombre: "Matemática C",                                     anio: 2, semestre: 1, area: matematica,  tipo: obligatoria, correlativas: [X105]}
+  - {id: I205, nombre: "Base de Datos",                                    anio: 2, semestre: 2, area: informatica, tipo: obligatoria, correlativas: [I202]}
+  - {id: E206, nombre: "Procesos de Negocio",                              anio: 2, semestre: 2, area: economicas,  tipo: obligatoria, correlativas: [E203]}
+  - {id: X207, nombre: "Matemática D",                                     anio: 2, semestre: 2, area: matematica,  tipo: obligatoria, correlativas: [X204]}
+
+  # ---------------- Inglés (prueba, previa a 3er año) ----------------
+  - {id: O208, nombre: "Inglés (prueba lecto-comprensión y traducción)",   anio: null, semestre: null, area: otro, tipo: idioma, correlativas: []}
+
+  # ---------------- 3er año ----------------
+  - {id: I301, nombre: "Fundamentos de Arquitectura de Computadoras, SO y Redes", anio: 3, semestre: 1, area: informatica, tipo: obligatoria, correlativas: [I104, O208]}
+  - {id: I302, nombre: "Ingeniería de Software",                           anio: 3, semestre: 1, area: informatica, tipo: obligatoria, correlativas: [I201, O208]}
+  - {id: E303, nombre: "Costos e Información para la Gestión",             anio: 3, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: [X105, E203, O208]}
+  - {id: E304, nombre: "Gestión de Personas y Equipos",                    anio: 3, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: [X105, E203, O208]}
+  - {id: I305, nombre: "Visualización de Grandes Volúmenes de Datos",      anio: 3, semestre: 2, area: informatica, tipo: obligatoria, correlativas: [X207, O208]}
+  - {id: I306, nombre: "Minería de Datos y Aprendizaje Automático",        anio: 3, semestre: 2, area: informatica, tipo: obligatoria, correlativas: [I201, X207, O208]}
+  - {id: E307, nombre: "Tecnologías para la Gestión",                      anio: 3, semestre: 2, area: economicas,  tipo: obligatoria, correlativas: [X204, E206, O208]}
+
+  # ---------------- 4to año ----------------
+  - {id: I401, nombre: "Conceptos y Aplicaciones en Big Data",             anio: 4, semestre: 1, area: informatica, tipo: obligatoria, correlativas: [I201, X207, O208]}
+  - {id: E402, nombre: "Finanzas de Empresas",                             anio: 4, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: [X207, E303]}
+  - {id: E403, nombre: "Estrategia de Tecnología y Gestión de Proyectos",  anio: 4, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: [X207, E307, O208]}
+  - {id: E404, nombre: "Marketing Estratégico y Operativo",                anio: 4, semestre: 1, area: economicas,  tipo: obligatoria, correlativas: [E206, X207, O208, E304]}
+  - {id: I405, nombre: "Aplicaciones de Inteligencia de Datos en Organizaciones", anio: 4, semestre: 2, area: informatica, tipo: obligatoria, correlativas: [I306]}
+  - {id: E406, nombre: "Dirección General",                                anio: 4, semestre: 2, area: economicas,  tipo: obligatoria, correlativas: [X207, E303, E304, E307]}
+  - {id: O407, nombre: "Optativa",                                         anio: 4, semestre: null, area: otro,    tipo: optativa,    correlativas: []}   # "según la optativa"
+
+  # ---------------- PPS ----------------
+  # Requisito especial: 13 asignaturas aprobadas (ver reglas.pps). Sin aristas de correlativa.
+  - {id: O408, nombre: "Práctica Profesional Supervisada (PPS)",           anio: 4, semestre: null, area: otro,    tipo: pps,         correlativas: [], horas: 100}
