@@ -1,2 +1,4 @@
 pyyaml>=6
 networkx>=3
+dash>=2.14
+dash-cytoscape>=1.0

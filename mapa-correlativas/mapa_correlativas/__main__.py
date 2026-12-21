@@ -8,19 +8,10 @@ from . import cargar_plan, cargar_estado, evaluar, validar_estado
 from .analisis import (camino_critico, cuellos_de_botella, disponibles,
                        finales_que_destraban, frenos)
 from .estado import Visible, progreso_pps
+from .vista import ETIQUETA
 
 RAIZ = Path(__file__).resolve().parent.parent
 
-ETIQUETA = {
-    Visible.APROBADA: "Aprobada",
-    Visible.PROMOCIONADA_VALIDADA: "Promocionada (validada)",
-    Visible.PROMOCIONADA_SIN_VALIDAR: "Promocionada SIN validar",
-    Visible.FINAL_HABILITADO: "Cursada aprobada - final habilitado",
-    Visible.FINAL_BLOQUEADO: "Cursada aprobada - final bloqueado",
-    Visible.CURSANDO: "Cursando",
-    Visible.DISPONIBLE: "Disponible para cursar",
-    Visible.BLOQUEADA: "Bloqueada",
-}
 
 
 def main() -> None:

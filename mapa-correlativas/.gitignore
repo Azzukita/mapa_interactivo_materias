@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Herramientas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Datos personales (cada uno usa el suyo; data/estado_ejemplo.json sí se versiona)
+data/estado.json
+mi_avance*.json
+
+# Logs
+*.log
