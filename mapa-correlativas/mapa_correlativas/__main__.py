@@ -8,15 +8,15 @@ from . import cargar_plan, cargar_estado, evaluar, validar_estado
 from .analisis import (camino_critico, cuellos_de_botella, disponibles,
                        finales_que_destraban, frenos)
 from .estado import Visible, progreso_pps
+from .rutas import RUTA_EJEMPLO, RUTA_PLAN, ruta_estado_por_defecto
 from .vista import ETIQUETA
 
-RAIZ = Path(__file__).resolve().parent.parent
 
 
 
 def main() -> None:
-    ruta_estado = Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "data" / "estado.json"
-    plan = cargar_plan(RAIZ / "data" / "plan_cdo_2024.yaml")
+    ruta_estado = Path(sys.argv[1]) if len(sys.argv) > 1 else (ruta_estado_por_defecto() or RUTA_EJEMPLO)
+    plan = cargar_plan(RUTA_PLAN)
     estado = cargar_estado(ruta_estado)
     sit = evaluar(plan, estado)
     n = plan.nombre

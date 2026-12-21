@@ -1,0 +1,12 @@
+# Despliegue en Render (https://render.com): "New > Blueprint" y elegir este repositorio.
+services:
+  - type: web
+    name: mapa-correlativas
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # app.py expone `server` (el servidor Flask de Dash). Un solo proceso alcanza y entra en la instancia gratis.
+    startCommand: gunicorn app:server --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: MAPA_ESTADO_INICIAL   # la versión pública arranca vacía: cada persona carga lo suyo
+        value: vacio

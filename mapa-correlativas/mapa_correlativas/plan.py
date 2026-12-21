@@ -31,6 +31,7 @@ class Plan:
     materias: dict[str, Materia]
     reglas: dict
     grafo: nx.DiGraph              # arista X -> Y: "X es correlativa de Y"
+    anio: int | None = None        # año del plan de estudios (p. ej. 2024)
 
     def orden_topologico(self) -> list[str]:
         return list(nx.topological_sort(self.grafo))
@@ -74,4 +75,4 @@ def cargar_plan(ruta: str | Path) -> Plan:
         ciclo = " -> ".join(u for u, _ in nx.find_cycle(g))
         raise PlanInvalido(f"Hay un ciclo de correlativas: {ciclo}")
 
-    return Plan(datos["carrera"], materias, datos.get("reglas", {}), g)
+    return Plan(datos["carrera"], materias, datos.get("reglas", {}), g, datos.get("plan"))

@@ -1,1 +1,4 @@
 pytest
+mypy
+types-PyYAML
+reportlab

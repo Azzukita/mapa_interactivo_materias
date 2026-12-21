@@ -18,7 +18,7 @@ def plan():
 
 @pytest.fixture(scope="module")
 def sit(plan):
-    return evaluar(plan, cargar_estado(RAIZ / "data" / "estado.json"))
+    return evaluar(plan, cargar_estado(RAIZ / "data" / "estado_ejemplo.json"))
 
 
 def test_plan_tiene_29_espacios(plan):
