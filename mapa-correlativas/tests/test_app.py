@@ -247,3 +247,8 @@ def test_vista_compacta_es_angosta_y_sin_superposicion(plan):
         for b in nodos:
             if a is not b:
                 assert abs(a["x"] - b["x"]) >= 170 or abs(a["y"] - b["y"]) >= 112
+
+
+def test_si_falta_el_archivo_de_avance_falla_con_mensaje_claro(tmp_path):
+    with pytest.raises(FileNotFoundError, match="copiá el proyecto completo"):
+        crear_app(RUTA_PLAN, tmp_path / "no_existe.json")

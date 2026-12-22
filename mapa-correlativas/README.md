@@ -119,3 +119,8 @@ Al cargarlo se valida que no haya ciclos ni correlativas inexistentes. Las regla
 ## Pendiente
 
 Simulador de "qué pasa si apruebo X" y despliegue web.
+
+## Licencia
+
+[MIT](LICENSE). Proyecto personal y no oficial, sin vínculo con la UNLP: el plan de estudios se transcribió del plan publicado
+por las Facultades de Informática y de Ciencias Económicas, y conviene verificarlo contra la versión vigente.

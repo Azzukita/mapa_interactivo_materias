@@ -104,8 +104,11 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
     plan = cargar_plan(ruta_plan)
     if ruta_estado is None:
         ruta_estado = ruta_estado_por_defecto()      # puede seguir siendo None: arranca vacía
-    inicial = ({k: v.value for k, v in cargar_estado(ruta_estado).items()}
-               if ruta_estado and Path(ruta_estado).exists() else {})
+    if ruta_estado is not None and not Path(ruta_estado).is_file():
+        raise FileNotFoundError(
+            f"No encuentro el archivo de avance {ruta_estado}. Si es data/estado_ejemplo.json, "
+            "copiá el proyecto completo (o actualizalo con git).")
+    inicial = {k: v.value for k, v in cargar_estado(ruta_estado).items()} if ruta_estado is not None else {}
 
     def a_estados(crudo) -> dict[str, Estado]:
         """Convierte lo guardado en el navegador en Estados válidos (ignora basura)."""
