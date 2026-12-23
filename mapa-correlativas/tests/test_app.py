@@ -4,46 +4,21 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from mapa_correlativas import Estado, cargar_plan
-from mapa_correlativas.interfaz import ANCHO_MOVIL, ASSETS, PREFIJO_BOTON, crear_app, verificar_assets
+from tests.helpers import SALIDAS_ESTADO, acc, llamar, respuesta
+from mapa_correlativas import Estado
 from mapa_correlativas.estado import Visible
-from mapa_correlativas.vista import COLORES, elementos, layout
+from mapa_correlativas.interfaz import ANCHO_MOVIL, ASSETS, PREFIJO_BOTON, crear_app, verificar_assets
+from mapa_correlativas.vista import ANCHO_COL_COMPACTA, COLORES, elementos, layout
 
 RAIZ = Path(__file__).resolve().parent.parent
 RUTA_PLAN = RAIZ / "data" / "plan_cdo_2024.yaml"
-SALIDAS_ESTADO = [("estado", "data"), ("aviso-importacion", "children")]
-
-
-@pytest.fixture(scope="module")
-def app():
-    return crear_app(RUTA_PLAN, RAIZ / "data" / "estado_ejemplo.json")
-
-
-@pytest.fixture(scope="module")
-def plan():
-    return cargar_plan(RUTA_PLAN)
-
-
-def llamar(app, salidas, entradas, estados=(), cambio=None):
-    """Simula una llamada de callback. salidas: [(id, prop)], entradas/estados: [(id, prop, valor)]."""
-    nombre = "...".join(f"{i}.{p}" for i, p in salidas)
-    cuerpo = {
-        "output": nombre if len(salidas) == 1 else f"..{nombre}..",
-        "outputs": ([{"id": i, "property": p} for i, p in salidas] if len(salidas) > 1
-                    else {"id": salidas[0][0], "property": salidas[0][1]}),
-        "inputs": [{"id": i, "property": p, "value": v} for i, p, v in entradas],
-        "state": [{"id": i, "property": p, "value": v} for i, p, v in estados],
-        "changedPropIds": [cambio or f"{entradas[0][0]}.{entradas[0][1]}"],
-    }
-    return app.server.test_client().post("/_dash-update-component", json=cuerpo)
-
-
-def click_estado(app, valor, estado, nodo, extra=None):
-    entradas = [(f"{PREFIJO_BOTON}{e.value}", "n_clicks", 1 if e.value == valor else 0) for e in Estado]
-    entradas += [("subida-json", "contents", None), ("subida-pdf", "contents", None), ("btn-reiniciar", "n_clicks", None)]
-    return llamar(app, SALIDAS_ESTADO, entradas,
-                  estados=[("estado", "data", estado), ("grafo", "tapNodeData", nodo)],
-                  cambio=f"{PREFIJO_BOTON}{valor}.n_clicks")
+SALIDAS_DETALLE = ([("detalle-titulo", "children"), ("detalle-situacion", "children"), ("detalle-relaciones", "children")]
+                   + [(f"{PREFIJO_BOTON}{e.value}", "style") for e in Estado]
+                   + [(f"{PREFIJO_BOTON}{e.value}", "disabled") for e in Estado])
+SALIDAS_SIM = [(i, p) for i, p in (("btn-simular", "children"), ("btn-sim-descartar", "style"), ("btn-sim-confirmar", "style"),
+                                   ("sim-ayuda", "children"), ("sim-resultados", "children"), ("sim-caja", "className"),
+                                   ("mapa-caja", "className"), ("sim-badge", "children"))]
+SIM_ACTIVA = {"activa": True, "hip": {}}
 
 
 def test_no_hay_dependencias_circulares(app):
@@ -61,91 +36,185 @@ def test_layout_inicial_se_sirve(app):
     assert app.server.test_client().get("/_dash-layout").status_code == 200
 
 
+# ------------------------------------------------------------------ estilos del grafo
+def _estilos(app, estado, nodo=None, modo="grilla", ancho=None, sim=None):
+    return respuesta(llamar(app, [("grafo", "stylesheet")],
+                            [("estado", "data", estado), ("sim", "data", sim or {"activa": False, "hip": {}}),
+                             ("grafo", "tapNodeData", nodo), ("modo", "value", modo)],
+                            estados=[("ancho", "data", ancho)]))["grafo"]["stylesheet"]
+
+
 def test_stylesheet_resalta_la_seleccion(app):
-    r = llamar(app, [("grafo", "stylesheet")],
-               [("estado", "data", {"E203": "cursada_aprobada", "E106": "aprobada"}),
-                ("grafo", "tapNodeData", {"id": "E206"}), ("modo", "value", "grilla")],
-               estados=[("ancho", "data", None)])
-    assert r.status_code == 200
-    selectores = [x["selector"] for x in r.get_json()["response"]["grafo"]["stylesheet"]]
+    selectores = [x["selector"] for x in _estilos(app, {"E203": "cursada_aprobada", "E106": "aprobada"}, {"id": "E206"})]
     assert 'edge[target = "E206"]' in selectores
     assert 'edge[source = "E206"]' in selectores
 
 
+def test_stylesheet_resalta_tambien_las_indirectas(app):
+    reglas = _estilos(app, {}, {"id": "X207"})
+    suaves = {x["selector"] for x in reglas if x["style"].get("underlay-opacity") == 0.14}
+    assert {'node[id = "X102"]', 'node[id = "X105"]'} <= suaves     # Matemática A y B, indirectas de Matemática D
+    assert 'node[id = "X204"]' not in suaves                        # la directa tiene su propio resaltado
+
+
+def test_la_letra_de_la_vista_de_celular_es_mas_grande(app):
+    def tamanios(modo, ancho):
+        return {x["style"].get("font-size") for x in _estilos(app, {}, None, modo, ancho) if "font-size" in x["style"]}
+    assert 16 in tamanios("vertical", 390)
+    assert 16 not in tamanios("vertical", 1400) and 16 not in tamanios("grilla", 390)
+
+
+# ------------------------------------------------------------------ cambios de estado
 def test_cambiar_estado_con_boton(app):
-    r = click_estado(app, "aprobada", {"I101": "aprobada"}, {"id": "X102"})
-    assert r.status_code == 200
-    assert r.get_json()["response"]["estado"]["data"] == {"I101": "aprobada", "X102": "aprobada"}
+    r = acc(app, "btn-e-aprobada", estado={"I101": "aprobada"}, nodo={"id": "X102"})
+    assert respuesta(r)["estado"]["data"] == {"I101": "aprobada", "X102": "aprobada"}
 
 
 def test_volver_a_pendiente_borra_la_entrada(app):
-    r = click_estado(app, "pendiente", {"X102": "aprobada"}, {"id": "X102"})
-    assert r.get_json()["response"]["estado"]["data"] == {}
+    r = acc(app, "btn-e-pendiente", estado={"X102": "aprobada"}, nodo={"id": "X102"})
+    assert respuesta(r)["estado"]["data"] == {}
 
 
 def test_mismo_valor_no_actualiza(app):
-    assert click_estado(app, "aprobada", {"X102": "aprobada"}, {"id": "X102"}).status_code == 204
+    assert acc(app, "btn-e-aprobada", estado={"X102": "aprobada"}, nodo={"id": "X102"}).status_code == 204
 
 
 def test_ingles_no_admite_cursando(app):
-    assert click_estado(app, "cursando", {}, {"id": "O208"}).status_code == 204
+    assert acc(app, "btn-e-cursando", nodo={"id": "O208"}).status_code == 204
 
 
 def test_click_sin_materia_seleccionada_no_hace_nada(app):
-    assert click_estado(app, "aprobada", {}, None).status_code == 204
+    assert acc(app, "btn-e-aprobada", nodo=None).status_code == 204
 
 
-def test_reiniciar_vacia_el_estado(app):
-    entradas = [(f"{PREFIJO_BOTON}{e.value}", "n_clicks", 0) for e in Estado]
-    entradas += [("subida-json", "contents", None), ("subida-pdf", "contents", None), ("btn-reiniciar", "n_clicks", 1)]
-    r = llamar(app, SALIDAS_ESTADO, entradas,
-               estados=[("estado", "data", {"X102": "aprobada"}), ("grafo", "tapNodeData", None)],
-               cambio="btn-reiniciar.n_clicks")
-    assert r.get_json()["response"]["estado"]["data"] == {}
+def test_reiniciar_vacia_el_estado_y_la_simulacion(app):
+    r = respuesta(acc(app, "btn-reiniciar", estado={"X102": "aprobada"}, sim={"activa": True, "hip": {"X204": "aprobada"}}))
+    assert r["estado"]["data"] == {} and r["sim"]["data"] == {"activa": False, "hip": {}}
+
+
+# ------------------------------------------------------------------ panel de detalle
+def _detalle(app, nodo, estado, sim=None):
+    return respuesta(llamar(app, SALIDAS_DETALLE,
+                            [("grafo", "tapNodeData", nodo), ("estado", "data", estado),
+                             ("sim", "data", sim or {"activa": False, "hip": {}})]))
 
 
 def test_panel_de_detalle_marca_el_estado_actual(app):
-    salidas = ([("detalle-titulo", "children"), ("detalle-situacion", "children"), ("detalle-relaciones", "children")]
-               + [(f"{PREFIJO_BOTON}{e.value}", "style") for e in Estado]
-               + [(f"{PREFIJO_BOTON}{e.value}", "disabled") for e in Estado])
-    r = llamar(app, salidas, [("grafo", "tapNodeData", {"id": "O208"}), ("estado", "data", {"O208": "aprobada"})])
-    assert r.status_code == 200
-    resp = r.get_json()["response"]
-    assert resp[f"{PREFIJO_BOTON}aprobada"]["style"]["background"] == "#263238"   # estado actual resaltado
-    assert resp[f"{PREFIJO_BOTON}cursando"]["style"]["display"] == "none"         # Inglés no se "cursa"
+    resp = _detalle(app, {"id": "O208"}, {"O208": "aprobada"})
+    assert resp[f"{PREFIJO_BOTON}aprobada"]["style"]["background"] == "#263238"     # estado actual resaltado
+    assert resp[f"{PREFIJO_BOTON}cursando"]["style"]["display"] == "none"           # Inglés no se "cursa"
     assert resp[f"{PREFIJO_BOTON}aprobada"]["disabled"] is False
 
 
+def test_panel_de_detalle_muestra_las_correlativas_indirectas(app):
+    """Matemática D (X207): directa Matemática C; indirectas Matemática A y B."""
+    texto = str(_detalle(app, {"id": "X207"}, {})["detalle-relaciones"])
+    assert "Correlativas directas" in texto and "Matemática C (X204)" in texto
+    assert "Correlativas indirectas" in texto
+    assert "Matemática A (X102)" in texto and "Matemática B (X105)" in texto
+    assert "Habilita más adelante" in texto
+
+
+def test_materia_sin_indirectas_no_muestra_esa_seccion(app):
+    texto = str(_detalle(app, {"id": "I104"}, {})["detalle-relaciones"])    # solo depende de I101
+    assert "Correlativas indirectas" not in texto
+
+
+# ------------------------------------------------------------------ resumen
 def test_resumen_muestra_contador_pps(app):
     r = llamar(app, [("resumen-pps", "children"), ("analisis", "children")],
-               [("estado", "data", {"I101": "aprobada", "O208": "aprobada"})])
+               [("estado", "data", {"I101": "aprobada", "O208": "aprobada"}), ("sim", "data", {"activa": False, "hip": {}})])
     assert "Te faltan 11 materias para la PPS" in r.get_data(as_text=True)
 
 
-@pytest.mark.parametrize("modo", ["grilla", "vertical"])
-def test_posiciones_sin_superposicion(plan, modo):
-    pos = layout(plan, modo)["positions"]
-    assert all(i in pos for i in plan.materias)
-    xy = [(p["x"], p["y"]) for p in pos.values()]
-    assert len(xy) == len(set(xy))
-    assert all(i in {e["data"]["id"] for e in elementos(plan, modo)} for i in pos)
+# ------------------------------------------------------------------ simulador
+ESTADO = {"I101": "aprobada", "E103": "aprobada", "X102": "aprobada", "E106": "promocionada", "E203": "cursada_aprobada",
+          "E206": "promocionada", "E304": "cursada_aprobada", "O208": "aprobada", "X105": "aprobada"}
 
 
-def test_vertical_baja_por_año_y_grilla_avanza_a_la_derecha(plan):
-    v, g = layout(plan, "vertical")["positions"], layout(plan, "grilla")["positions"]
-    assert v["I101"]["y"] < v["I201"]["y"] < v["I302"]["y"] < v["I405"]["y"]
-    assert g["I101"]["x"] < g["I201"]["x"] < g["I302"]["x"] < g["I405"]["x"]
+def test_activar_y_salir_de_la_simulacion(app):
+    assert respuesta(acc(app, "btn-simular"))["sim"]["data"] == {"activa": True, "hip": {}}
+    r = respuesta(acc(app, "btn-simular", sim={"activa": True, "hip": {"E203": "aprobada"}}))
+    assert r["sim"]["data"] == {"activa": False, "hip": {}}             # salir descarta las hipótesis
 
 
-def test_modo_grafo_no_tiene_encabezados(plan):
-    assert not any(e["data"]["id"].startswith("encabezado") for e in elementos(plan, "grafo"))
+def test_en_simulacion_el_cambio_va_a_la_hipotesis_y_no_toca_lo_real(app):
+    r = respuesta(acc(app, "btn-e-aprobada", estado=ESTADO, nodo={"id": "E203"}, sim=SIM_ACTIVA))
+    assert r["sim"]["data"] == {"activa": True, "hip": {"E203": "aprobada"}}
+    assert "estado" not in r                                            # el avance real no cambia
 
 
-def test_promocionada_validada_es_verde_como_aprobada_con_borde_azul():
-    a, p = COLORES[Visible.APROBADA], COLORES[Visible.PROMOCIONADA_VALIDADA]
-    assert p["fondo"] == a["fondo"] and p["borde"] != a["borde"] and p["borde"].startswith("#1")
+def test_volver_al_valor_real_quita_la_hipotesis(app):
+    sim = {"activa": True, "hip": {"E203": "aprobada"}}
+    r = respuesta(acc(app, "btn-e-cursada_aprobada", estado=ESTADO, nodo={"id": "E203"}, sim=sim))
+    assert r["sim"]["data"] == {"activa": True, "hip": {}}
 
 
+def test_en_simulacion_repetir_la_misma_hipotesis_no_hace_nada(app):
+    sim = {"activa": True, "hip": {"E203": "aprobada"}}
+    assert acc(app, "btn-e-aprobada", estado=ESTADO, nodo={"id": "E203"}, sim=sim).status_code == 204
+
+
+def test_descartar_borra_solo_las_hipotesis(app):
+    sim = {"activa": True, "hip": {"E203": "aprobada"}}
+    r = respuesta(acc(app, "btn-sim-descartar", estado=ESTADO, sim=sim))
+    assert r["sim"]["data"] == {"activa": True, "hip": {}} and "estado" not in r
+
+
+def test_confirmar_guarda_las_hipotesis_en_el_avance_y_sale(app):
+    sim = {"activa": True, "hip": {"E203": "aprobada", "E304": "pendiente"}}
+    r = respuesta(acc(app, "btn-sim-confirmar", estado=ESTADO, sim=sim))
+    assert r["estado"]["data"]["E203"] == "aprobada" and "E304" not in r["estado"]["data"]
+    assert r["sim"]["data"] == {"activa": False, "hip": {}}
+    assert "Simulación confirmada" in str(r["aviso-importacion"])
+
+
+def test_confirmar_o_descartar_sin_simulacion_no_hace_nada(app):
+    assert acc(app, "btn-sim-confirmar", estado=ESTADO).status_code == 204
+    assert acc(app, "btn-sim-descartar", estado=ESTADO).status_code == 204
+
+
+def test_panel_del_simulador_inactivo_y_activo(app):
+    entradas = lambda sim: [("estado", "data", ESTADO), ("sim", "data", sim)]
+    inactivo = respuesta(llamar(app, SALIDAS_SIM, entradas({"activa": False, "hip": {}})))
+    assert inactivo["btn-simular"]["children"] == "Simular" and inactivo["btn-sim-confirmar"]["style"]["display"] == "none"
+    assert inactivo["mapa-caja"]["className"] == "mc-mapa" and inactivo["sim-badge"]["children"] == ""
+
+    activo = respuesta(llamar(app, SALIDAS_SIM, entradas({"activa": True, "hip": {"E203": "aprobada"}})))
+    assert activo["btn-simular"]["children"] == "Salir de la simulación"
+    assert "mc-simulando" in activo["mapa-caja"]["className"] and "SIMULACIÓN" in activo["sim-badge"]["children"]
+    texto = str(activo["sim-resultados"])
+    assert "Se validarían" in texto and "Procesos de Negocio (E206)" in texto      # E206 pasaría a validarse
+    assert "Podrías rendir el final de" in texto and "Gestión de Personas y Equipos (E304)" in texto
+    assert "PPS: 6/13 → 8/13" in texto
+
+
+def test_panel_del_simulador_sin_cambios_invita_a_probar(app):
+    activo = respuesta(llamar(app, SALIDAS_SIM, [("estado", "data", ESTADO), ("sim", "data", SIM_ACTIVA)]))
+    assert "Todavía no cambiaste nada" in str(activo["sim-resultados"])
+
+
+def test_en_simulacion_el_mapa_marca_lo_que_cambio_y_lo_que_provoca(app):
+    reglas = _estilos(app, ESTADO, sim={"activa": True, "hip": {"E203": "aprobada"}})
+    violeta = {x["selector"] for x in reglas if x["style"].get("underlay-color") == "#8e24aa"}
+    amarillo = {x["selector"] for x in reglas if x["style"].get("underlay-color") == "#fbc02d"}
+    assert violeta == {'node[id = "E203"]'}                       # lo que cambiaste
+    assert 'node[id = "E206"]' in amarillo and 'node[id = "E203"]' not in amarillo
+    sin_sim = _estilos(app, ESTADO)
+    assert not any(x["style"].get("underlay-color") in ("#8e24aa", "#fbc02d") for x in sin_sim)
+
+
+def test_en_simulacion_el_detalle_y_el_resumen_usan_el_estado_simulado(app):
+    sim = {"activa": True, "hip": {"E203": "aprobada"}}
+    detalle = _detalle(app, {"id": "E206"}, ESTADO, sim)
+    assert "En la simulación" in str(detalle["detalle-situacion"]) and "validada" in str(detalle["detalle-situacion"])
+    real = _detalle(app, {"id": "E206"}, ESTADO)
+    assert "sin validar" in str(real["detalle-situacion"])
+    r = llamar(app, [("resumen-pps", "children"), ("analisis", "children")], [("estado", "data", ESTADO), ("sim", "data", sim)])
+    assert "(simulación)" in str(respuesta(r)["resumen-pps"])
+
+
+# ------------------------------------------------------------------ página, assets y vistas
 def test_la_pagina_carga_viewport_css_y_js(app):
     cliente = app.server.test_client()
     html = cliente.get("/").get_data(as_text=True)
@@ -195,60 +264,69 @@ def test_las_pestanas_no_se_apilan_en_celular(app):
 
 def test_estado_inicial_vacio_en_el_despliegue_publico(monkeypatch):
     monkeypatch.setenv("MAPA_ESTADO_INICIAL", "vacio")
-    publico = crear_app()
-    guardado = _buscar(publico.server.test_client().get("/_dash-layout").get_json(), "estado")
+    guardado = _buscar(crear_app().server.test_client().get("/_dash-layout").get_json(), "estado")
     assert guardado["data"] == {}
 
 
 def test_estado_inicial_de_ejemplo(monkeypatch):
     monkeypatch.setenv("MAPA_ESTADO_INICIAL", "ejemplo")
-    ejemplo = crear_app()
-    guardado = _buscar(ejemplo.server.test_client().get("/_dash-layout").get_json(), "estado")
+    guardado = _buscar(crear_app().server.test_client().get("/_dash-layout").get_json(), "estado")
     assert guardado["data"]["I101"] == "aprobada"
 
 
-def test_la_letra_de_la_vista_de_celular_es_mas_grande(app):
-    def tamanios(modo, ancho):
-        r = llamar(app, [("grafo", "stylesheet")],
-                   [("estado", "data", {}), ("grafo", "tapNodeData", None), ("modo", "value", modo)],
-                   estados=[("ancho", "data", ancho)])
-        return {x["style"].get("font-size") for x in r.get_json()["response"]["grafo"]["stylesheet"] if "font-size" in x["style"]}
-    assert 16 in tamanios("vertical", 390)
-    assert 16 not in tamanios("vertical", 1400) and 16 not in tamanios("grilla", 390)
-
-
-@pytest.mark.parametrize("ancho, modo, compacta", [(390, "vertical", True), (1400, "vertical", False),
-                                                    (390, "grilla", False), (390, "grafo", False)])
-def test_la_vista_compacta_solo_en_celular_y_vertical(app, ancho, modo, compacta):
-    r = llamar(app, [("grafo", "elements"), ("grafo", "layout")], [("modo", "value", modo)],
-               estados=[("ancho", "data", ancho)])
-    lay = r.get_json()["response"]["grafo"]["layout"]
-    assert lay.get("fitAncho", False) is compacta
-    assert (lay["name"] == "dagre") is (modo == "grafo")
+def test_si_falta_el_archivo_de_avance_falla_con_mensaje_claro(tmp_path):
+    with pytest.raises(FileNotFoundError, match="copiá el proyecto completo"):
+        crear_app(RUTA_PLAN, tmp_path / "no_existe.json")
 
 
 def test_boton_centrar_se_habilita_con_una_materia_seleccionada(app):
     for nodo, esperado in (({"id": "I306"}, False), (None, True)):
         r = llamar(app, [("btn-centrar", "disabled")], [("grafo", "tapNodeData", nodo)])
-        assert r.get_json()["response"]["btn-centrar"]["disabled"] is esperado
+        assert respuesta(r)["btn-centrar"]["disabled"] is esperado
+
+
+@pytest.mark.parametrize("ancho, modo, compacta", [(390, "vertical", True), (1400, "vertical", False),
+                                                    (390, "grilla", False), (390, "grafo", False)])
+def test_la_vista_compacta_solo_en_celular_y_vertical(app, ancho, modo, compacta):
+    r = llamar(app, [("grafo", "elements"), ("grafo", "layout")], [("modo", "value", modo)], estados=[("ancho", "data", ancho)])
+    lay = respuesta(r)["grafo"]["layout"]
+    assert lay.get("fitAncho", False) is compacta
+    assert (lay["name"] == "dagre") is (modo == "grafo")
+
+
+@pytest.mark.parametrize("modo", ["grilla", "vertical"])
+def test_posiciones_sin_superposicion(plan, modo):
+    pos = layout(plan, modo)["positions"]
+    assert all(i in pos for i in plan.materias)
+    xy = [(p["x"], p["y"]) for p in pos.values()]
+    assert len(xy) == len(set(xy))
+    assert all(i in {e["data"]["id"] for e in elementos(plan, modo)} for i in pos)
+
+
+def test_vertical_baja_por_anio_y_grilla_avanza_a_la_derecha(plan):
+    v, g = layout(plan, "vertical")["positions"], layout(plan, "grilla")["positions"]
+    assert v["I101"]["y"] < v["I201"]["y"] < v["I302"]["y"] < v["I405"]["y"]
+    assert g["I101"]["x"] < g["I201"]["x"] < g["I302"]["x"] < g["I405"]["x"]
+
+
+def test_modo_grafo_no_tiene_encabezados(plan):
+    assert not any(e["data"]["id"].startswith("encabezado") for e in elementos(plan, "grafo"))
+
+
+def test_promocionada_validada_es_verde_como_aprobada_con_borde_azul():
+    a, p = COLORES[Visible.APROBADA], COLORES[Visible.PROMOCIONADA_VALIDADA]
+    assert p["fondo"] == a["fondo"] and p["borde"] != a["borde"] and p["borde"].startswith("#1")
 
 
 def test_vista_compacta_es_angosta_y_sin_superposicion(plan):
-    from mapa_correlativas.vista import ANCHO_COL_COMPACTA
     pos = layout(plan, "vertical", compacta=True)["positions"]
     assert all(i in pos for i in plan.materias)
     assert max(p["x"] for p in pos.values()) <= ANCHO_COL_COMPACTA   # a lo sumo 2 materias por fila
     xy = [(p["x"], p["y"]) for p in pos.values()]
     assert len(xy) == len(set(xy))
     assert pos["I101"]["y"] < pos["I201"]["y"] < pos["I302"]["y"] < pos["I405"]["y"]
-    # los nodos (170 x 112 en la vista de celular) no se pisan
-    nodos = [p for i, p in pos.items() if not i.startswith("encabezado")]
+    nodos = [p for i, p in pos.items() if not i.startswith("encabezado")]      # nodos de 170 x 112: no se pisan
     for a in nodos:
         for b in nodos:
             if a is not b:
                 assert abs(a["x"] - b["x"]) >= 170 or abs(a["y"] - b["y"]) >= 112
-
-
-def test_si_falta_el_archivo_de_avance_falla_con_mensaje_claro(tmp_path):
-    with pytest.raises(FileNotFoundError, match="copiá el proyecto completo"):
-        crear_app(RUTA_PLAN, tmp_path / "no_existe.json")

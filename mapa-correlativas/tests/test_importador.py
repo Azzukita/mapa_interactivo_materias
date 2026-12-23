@@ -7,7 +7,7 @@ import pytest
 
 from mapa_correlativas import Estado, cargar_plan
 from mapa_correlativas.importador import ImportacionInvalida, importar_pdf, parsear_texto
-from tests.test_app import SALIDAS_ESTADO, app, llamar  # noqa: F401  (fixture app)
+from tests.helpers import acc, respuesta
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -23,11 +23,6 @@ Introducción a Base de Datos (I202) Materia
 Inglés (Prueba Lecto-Comprensión y Traducción) (O208) Materia A (Aprobado) Examen
 Práctica Profesional Supervisada (PPS) (O408) Materia
 """
-
-
-@pytest.fixture(scope="module")
-def plan():
-    return cargar_plan(RAIZ / "data" / "plan_cdo_2024.yaml")
 
 
 def test_traduce_el_origen_al_estado(plan):
@@ -99,13 +94,9 @@ def test_lee_un_pdf_de_verdad(plan):
 def test_subir_el_pdf_en_la_app_conserva_lo_cargado_a_mano(app):
     """Lo que el PDF muestra sin estado no pisa lo que ya tenías (p. ej. una promocionada sin validar)."""
     contenido = "data:application/pdf;base64," + base64.b64encode(_pdf_de_prueba()).decode()
-    entradas = [(f"btn-e-{e.value}", "n_clicks", 0) for e in Estado]
-    entradas += [("subida-json", "contents", None), ("subida-pdf", "contents", contenido), ("btn-reiniciar", "n_clicks", None)]
-    previo = {"I202": "promocionada", "I101": "pendiente"}
-    r = llamar(app, SALIDAS_ESTADO, entradas,
-               estados=[("estado", "data", previo), ("grafo", "tapNodeData", None)], cambio="subida-pdf.contents")
+    r = acc(app, "subida-pdf", estado={"I202": "promocionada", "I101": "pendiente"}, contenido_pdf=contenido)
     assert r.status_code == 200
-    nuevo = r.get_json()["response"]["estado"]["data"]
+    nuevo = respuesta(r)["estado"]["data"]
     assert nuevo["I202"] == "promocionada"          # conservada
     assert nuevo["I101"] == "aprobada"              # actualizada por el PDF
     assert "PDF importado" in r.get_data(as_text=True)
@@ -113,10 +104,6 @@ def test_subir_el_pdf_en_la_app_conserva_lo_cargado_a_mano(app):
 
 def test_pdf_invalido_en_la_app_muestra_error_sin_tocar_el_estado(app):
     contenido = "data:application/pdf;base64," + base64.b64encode(b"basura").decode()
-    entradas = [(f"btn-e-{e.value}", "n_clicks", 0) for e in Estado]
-    entradas += [("subida-json", "contents", None), ("subida-pdf", "contents", contenido), ("btn-reiniciar", "n_clicks", None)]
-    r = llamar(app, SALIDAS_ESTADO, entradas,
-               estados=[("estado", "data", {"I101": "aprobada"}), ("grafo", "tapNodeData", None)], cambio="subida-pdf.contents")
-    resp = r.get_json()["response"]
-    assert "estado" not in resp                      # no se modificó
+    r = acc(app, "subida-pdf", estado={"I101": "aprobada"}, contenido_pdf=contenido)
+    assert "estado" not in respuesta(r)              # no se modificó
     assert "No se pudo importar" in r.get_data(as_text=True)

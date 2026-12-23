@@ -53,3 +53,20 @@ def camino_critico(plan: Plan, sit: dict[str, Situacion]) -> list[str]:
              if not s.tiene_cursada and plan.materias[i].tipo != "pps"]
     sub = plan.grafo.subgraph(nodos)
     return nx.dag_longest_path(sub) if nodos else []
+
+
+def ordenar(plan: Plan, ids) -> list[str]:
+    """Ordena materias como en el plan: por año y cuatrimestre (las sin año, como Inglés, primero)."""
+    return sorted(ids, key=lambda i: (plan.materias[i].anio or 0, plan.materias[i].semestre or 0, i))
+
+
+def correlativas_indirectas(plan: Plan, id_: str) -> list[str]:
+    """Materias que hay que tener antes, sin ser correlativas directas (p. ej. Mat. A y B para Mat. D)."""
+    directas = set(plan.materias[id_].correlativas)
+    return ordenar(plan, nx.ancestors(plan.grafo, id_) - directas)
+
+
+def habilitadas_indirectas(plan: Plan, id_: str) -> list[str]:
+    """Materias que dependen de esta más adelante, sin ser las que habilita directamente."""
+    directas = set(plan.grafo.successors(id_))
+    return ordenar(plan, nx.descendants(plan.grafo, id_) - directas)

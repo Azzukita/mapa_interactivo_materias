@@ -11,17 +11,15 @@ from dash import ClientsideFunction, Dash, Input, Output, State, ctx, dcc, html,
 from dash.exceptions import PreventUpdate
 
 from . import Estado, cargar_estado, cargar_plan, evaluar
-from .analisis import (camino_critico, cuellos_de_botella, disponibles,
-                       finales_que_destraban)
+from .analisis import (camino_critico, correlativas_indirectas, cuellos_de_botella,
+                       disponibles, finales_que_destraban, habilitadas_indirectas, ordenar)
 from .estado import Visible, progreso_pps
 from .importador import Resultado, importar_pdf
 from .rutas import RUTA_PLAN, ruta_estado_por_defecto
+from .simulador import Comparacion, comparar
 from .vista import (COLOR_FRENO, COLOR_HABILITA, COLOR_PREVIA, COLORES,
                     ETIQUETA, construir_stylesheet, elementos, explicacion,
                     layout)
-
-cyto.load_extra_layouts()   # habilita el layout jerárquico "dagre"
-
 
 NOMBRE_ESTADO = {
     Estado.PENDIENTE: "Pendiente",
@@ -45,11 +43,13 @@ def verificar_assets(carpeta: Path = ASSETS) -> None:
             f"Faltan archivos de la interfaz en {carpeta}: {', '.join(faltan)}. "
             "Copiá el proyecto completo (incluida la carpeta mapa_correlativas/assets) o actualizalo con git.")
 
+
 # ---------------------------------------------------------------- estilos de la página
 CAJA = {"background": "#fff", "border": "1px solid #dde3e8", "borderRadius": "8px",
         "padding": "14px", "marginBottom": "12px"}
 BOTON = {"padding": "7px 12px", "border": "1px solid #90a4ae", "borderRadius": "6px",
          "background": "#fff", "cursor": "pointer", "fontSize": "14px"}
+OCULTO = {**BOTON, "display": "none"}
 GRIS = "#546e7a"
 
 
@@ -81,6 +81,10 @@ def _estilo_boton(e: Estado, actual: Estado | None, permitido: bool) -> dict:
 
 def _plural(n: int, s: str, p: str) -> str:
     return f"{n} {s if n == 1 else p}"
+
+
+def _sim_vacia() -> dict:
+    return {"activa": False, "hip": {}}
 
 
 def _caja_aviso(titulo: str, lineas: list[str], color: str) -> html.Div:
@@ -121,6 +125,13 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                     pass
         return resultado
 
+    def efectivo(crudo, sim) -> dict[str, Estado]:
+        """Tu avance real y, si la simulación está activa, con las hipótesis encima."""
+        real = a_estados(crudo)
+        if (sim or {}).get("activa"):
+            real = {**real, **a_estados(sim.get("hip"))}
+        return real
+
     app = Dash(__name__, title="Mapa de correlativas", assets_folder=str(ASSETS),
                meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
 
@@ -134,13 +145,18 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                  style={"fontSize": "14px"}),
         html.Div([html.Span("╍ ", style={"color": COLOR_FRENO}), "Flecha roja punteada: te falta ese final"],
                  style={"fontSize": "14px"}),
+        html.Div("Resplandor azul/naranja suave: correlativas indirectas de la materia elegida.",
+                 style={"fontSize": "14px", "marginTop": "6px"}),
+        html.Div("En la simulación: resplandor violeta = lo que cambiaste; amarillo = lo que eso provoca.",
+                 style={"fontSize": "14px"}),
     ]
     estilo_tab = {"padding": "7px", "fontSize": "14px"}
     estilo_tab_sel = {**estilo_tab, "fontWeight": 600, "borderTop": "3px solid #1565c0"}
 
     app.layout = html.Div(className="mc-pagina", children=[
         dcc.Store(id="estado", storage_type="local", data=inicial),
-        dcc.Store(id="ancho", data=None),               # ancho de pantalla al abrir (lo llena el navegador)
+        dcc.Store(id="sim", data=_sim_vacia()),        # simulación: se pierde al recargar, a propósito
+        dcc.Store(id="ancho", data=None),              # ancho de pantalla al abrir (lo llena el navegador)
         dcc.Download(id="descarga"),
         html.Div(id="js-inicio", children="x", hidden=True),
         html.Div(id="js-ajustar", hidden=True),
@@ -156,9 +172,10 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
             ]),
             html.Div(className="mc-acciones", children=[
                 html.Button("Descargar mi avance", id="btn-descargar", style=BOTON),
-                dcc.Upload(id="subida-pdf", children=html.Button("Importar PDF del SIU Guaraní", style=BOTON,
-                                                  title="El PDF se procesa en memoria, no se guarda y no se lee tu nombre ni tu legajo."),
-                           multiple=False, accept=".pdf", max_size=5_000_000),
+                dcc.Upload(id="subida-pdf", children=html.Button(
+                    "Importar PDF del SIU Guaraní", style=BOTON,
+                    title="El PDF se procesa en memoria, no se guarda y no se lee tu nombre ni tu legajo."),
+                    multiple=False, accept=".pdf", max_size=5_000_000),
                 dcc.Upload(id="subida-json", children=html.Button("Cargar avance (JSON)", style=BOTON),
                            multiple=False, accept=".json"),
                 html.Button("Reiniciar (todo pendiente)", id="btn-reiniciar", style=BOTON),
@@ -168,11 +185,12 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         html.Div(id="aviso-importacion"),
 
         html.Div(className="mc-principal", children=[
-            html.Div(className="mc-mapa", children=[
+            html.Div(id="mapa-caja", className="mc-mapa", children=[
                 html.Div(className="mc-controles", children=[
                     html.Button("Ajustar a pantalla", id="btn-ajustar", n_clicks=0, style=BOTON),
                     html.Button("Centrar en la materia", id="btn-centrar", n_clicks=0, disabled=True, style=BOTON),
                 ]),
+                html.Div(id="sim-badge", className="mc-badge"),
                 cyto.Cytoscape(
                     id="grafo", elements=elementos(plan, "grilla"), layout=layout(plan, "grilla"),
                     stylesheet=construir_stylesheet(plan, evaluar(plan, a_estados(inicial))),
@@ -181,6 +199,16 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
             ]),
 
             html.Div(className="mc-lateral", children=[
+                html.Div(id="sim-caja", className="mc-caja mc-sim", children=[
+                    html.Div([html.B("Simulador «qué pasa si…»")], style={"fontSize": "16px"}),
+                    html.Div(id="sim-ayuda", style={"fontSize": "14px", "color": GRIS, "margin": "4px 0 8px"}),
+                    html.Div([
+                        html.Button("Simular", id="btn-simular", n_clicks=0, style={**BOTON, "margin": "0 6px 6px 0"}),
+                        html.Button("Descartar cambios", id="btn-sim-descartar", n_clicks=0, style=OCULTO),
+                        html.Button("Confirmar y guardar", id="btn-sim-confirmar", n_clicks=0, style=OCULTO),
+                    ]),
+                    html.Div(id="sim-resultados"),
+                ]),
                 html.Div(id="resumen-pps", className="mc-caja"),
                 html.Div(id="detalle-caja", className="mc-caja mc-detalle", children=[
                     html.H3(id="detalle-titulo", style={"margin": "0 0 8px", "fontSize": "18px"}),
@@ -217,60 +245,84 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
     def habilitar_centrar(nodo):
         return (nodo or {}).get("id") not in plan.materias
 
-    @app.callback(Output("grafo", "stylesheet"), Input("estado", "data"), Input("grafo", "tapNodeData"),
-                  Input("modo", "value"), State("ancho", "data"))
-    def estilos(crudo, nodo, modo, ancho):
-        sit = evaluar(plan, a_estados(crudo))
+    @app.callback(Output("grafo", "stylesheet"), Input("estado", "data"), Input("sim", "data"),
+                  Input("grafo", "tapNodeData"), Input("modo", "value"), State("ancho", "data"))
+    def estilos(crudo, sim, nodo, modo, ancho):
+        real = a_estados(crudo)
+        simulando = bool((sim or {}).get("activa"))
+        hip = a_estados((sim or {}).get("hip")) if simulando else {}
+        comp = comparar(plan, real, hip)
+        sit = evaluar(plan, {**real, **hip})
         compacta = modo == "vertical" and bool(ancho) and ancho <= ANCHO_MOVIL
-        return construir_stylesheet(plan, sit, (nodo or {}).get("id"), compacta)
+        return construir_stylesheet(
+            plan, sit, (nodo or {}).get("id"), compacta,
+            consecuencias=comp.cambian - set(comp.hipotesis) if simulando else frozenset(),
+            hipotesis=set(comp.hipotesis))
 
     @app.callback(
         Output("detalle-titulo", "children"), Output("detalle-situacion", "children"),
         Output("detalle-relaciones", "children"),
         *[Output(f"{PREFIJO_BOTON}{e.value}", "style") for e in Estado],
         *[Output(f"{PREFIJO_BOTON}{e.value}", "disabled") for e in Estado],
-        Input("grafo", "tapNodeData"), Input("estado", "data"))
-    def detalle(nodo, crudo):
+        Input("grafo", "tapNodeData"), Input("estado", "data"), Input("sim", "data"))
+    def detalle(nodo, crudo, sim):
         id_ = (nodo or {}).get("id")
         if id_ not in plan.materias:
             estilos_b = [_estilo_boton(e, None, True) for e in Estado]
             return ("Seleccioná una materia",
                     "Hacé click en una materia del mapa para ver sus correlativas y cambiar su estado.",
                     [], *estilos_b, *[True] * len(Estado))
-        estado = a_estados(crudo)
+        estado = efectivo(crudo, sim)
         sit = evaluar(plan, estado)
         m = plan.materias[id_]
 
-        def lista(titulo, ids):
+        def lista(titulo, ids, nota=None, ocultar_vacia=False):
+            if not ids and ocultar_vacia:
+                return None
+            cabecera: list[Any] = [html.B(titulo, style={"fontSize": "15px"})]
+            if nota:
+                cabecera.append(html.Div(nota, style={"fontSize": "13px", "color": "#78909c"}))
             if not ids:
-                return html.Div([html.B(titulo), html.Div("—", style={"fontSize": "14px"})])
-            return html.Div([html.B(titulo, style={"fontSize": "15px"}), *[
+                return html.Div([*cabecera, html.Div("—", style={"fontSize": "14px"})], style={"marginBottom": "10px"})
+            return html.Div([*cabecera, *[
                 html.Div([_punto(sit[i].visible), f"{plan.nombre(i)} ({i})",
                           html.Span(f" · {ETIQUETA[sit[i].visible]}", style={"color": "#78909c"})],
                          style={"fontSize": "14px", "margin": "4px 0"}) for i in ids]],
                 style={"marginBottom": "10px"})
 
-        relaciones = [lista("Necesita (correlativas)", list(m.correlativas)),
-                      lista("Habilita", list(plan.grafo.successors(id_)))]
+        relaciones = [x for x in (
+            lista("Correlativas directas", ordenar(plan, m.correlativas), "Hace falta su cursada aprobada para cursarla."),
+            lista("Correlativas indirectas", correlativas_indirectas(plan, id_),
+                  "También hacen falta sus finales para validarla o rendir su final.", ocultar_vacia=True),
+            lista("Habilita directamente", ordenar(plan, plan.grafo.successors(id_))),
+            lista("Habilita más adelante (indirectas)", habilitadas_indirectas(plan, id_), ocultar_vacia=True),
+        ) if x is not None]
+
         titulo = [_punto(sit[id_].visible), f"{m.nombre} ({m.id})"]
-        situacion = [html.B(ETIQUETA[sit[id_].visible] + ". "), explicacion(plan, sit, id_)]
+        prefijo = "En la simulación: " if (sim or {}).get("activa") else ""
+        situacion = [html.B(prefijo + ETIQUETA[sit[id_].visible] + ". "), explicacion(plan, sit, id_)]
         actual = estado.get(id_, Estado.PENDIENTE)
         permitidos = _validos(m.tipo)
         estilos_b = [_estilo_boton(e, actual, e in permitidos) for e in Estado]
         return titulo, situacion, relaciones, *estilos_b, *[False] * len(Estado)
 
     @app.callback(
-        Output("estado", "data"), Output("aviso-importacion", "children"),
+        Output("estado", "data"), Output("aviso-importacion", "children"), Output("sim", "data"),
         *[Input(f"{PREFIJO_BOTON}{e.value}", "n_clicks") for e in Estado],
         Input("subida-json", "contents"), Input("subida-pdf", "contents"), Input("btn-reiniciar", "n_clicks"),
-        State("estado", "data"), State("grafo", "tapNodeData"),
+        Input("btn-simular", "n_clicks"), Input("btn-sim-descartar", "n_clicks"), Input("btn-sim-confirmar", "n_clicks"),
+        State("estado", "data"), State("grafo", "tapNodeData"), State("sim", "data"),
         prevent_initial_call=True)
     def actualizar_estado(*args):
         n = len(Estado)
-        contenido_json, contenido_pdf, crudo, nodo = args[n], args[n + 1], args[n + 3], args[n + 4]
+        contenido_json, contenido_pdf = args[n], args[n + 1]
+        crudo, nodo, sim = args[n + 6], args[n + 7], args[n + 8]
         actual = {k: v.value for k, v in a_estados(crudo).items()}
+        simulando = bool((sim or {}).get("activa"))
+        hip = {k: v.value for k, v in a_estados((sim or {}).get("hip")).items()}
         quien = ctx.triggered_id
 
+        # --- cambiar el estado de la materia elegida (real, o hipotético si se está simulando)
         if isinstance(quien, str) and quien.startswith(PREFIJO_BOTON):
             valor = quien[len(PREFIJO_BOTON):]
             id_ = (nodo or {}).get("id")
@@ -278,31 +330,113 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                 raise PreventUpdate
             if valor not in [e.value for e in _validos(plan.materias[id_].tipo)]:
                 raise PreventUpdate
-            if actual.get(id_, "pendiente") == valor:
+            real_val = actual.get(id_, "pendiente")
+            if simulando:
+                if hip.get(id_, real_val) == valor:
+                    raise PreventUpdate
+                if valor == real_val:
+                    hip.pop(id_, None)               # volver al valor real = quitar la hipótesis
+                else:
+                    hip[id_] = valor
+                return no_update, no_update, {"activa": True, "hip": hip}
+            if real_val == valor:
                 raise PreventUpdate
             if valor == "pendiente":
                 actual.pop(id_, None)
             else:
                 actual[id_] = valor
-            return actual, no_update
+            return actual, no_update, no_update
+
+        # --- simulador
+        if quien == "btn-simular":
+            return no_update, no_update, {"activa": not simulando, "hip": {}}
+        if quien == "btn-sim-descartar":
+            if not simulando or not hip:
+                raise PreventUpdate
+            return no_update, no_update, {"activa": True, "hip": {}}
+        if quien == "btn-sim-confirmar":
+            if not simulando:
+                raise PreventUpdate
+            for k, v in hip.items():
+                if v == "pendiente":
+                    actual.pop(k, None)
+                else:
+                    actual[k] = v
+            aviso = (_caja_aviso(f"Simulación confirmada: {_plural(len(hip), 'cambio guardado', 'cambios guardados')} en tu avance.",
+                                 [], "#2e7d32") if hip else "")
+            return actual, aviso, _sim_vacia()
+
+        # --- cargas de archivos y reinicio
         if quien == "subida-json" and contenido_json:
             try:
                 datos = json.loads(base64.b64decode(contenido_json.split(",", 1)[1]).decode("utf-8"))
                 nuevo = {k: v.value for k, v in a_estados(datos["materias"]).items()}
             except (ValueError, KeyError, IndexError, TypeError):
-                return no_update, _caja_aviso("No pude leer ese archivo.", ["Tiene que ser un JSON descargado con «Descargar mi avance»."], "#c62828")
-            return nuevo, _caja_aviso(f"Avance cargado: {len(nuevo)} materias con estado.", [], "#2e7d32")
+                return no_update, _caja_aviso("No pude leer ese archivo.", ["Tiene que ser un JSON descargado con «Descargar mi avance»."], "#c62828"), no_update
+            return nuevo, _caja_aviso(f"Avance cargado: {len(nuevo)} materias con estado.", [], "#2e7d32"), no_update
         if quien == "subida-pdf" and contenido_pdf:
             try:
                 bruto = base64.b64decode(contenido_pdf.split(",", 1)[1])
                 resultado = importar_pdf(bruto, plan)
             except (ValueError, IndexError) as e:      # ImportacionInvalida es un ValueError
-                return no_update, _caja_aviso("No se pudo importar el PDF.", [str(e)], "#c62828")
+                return no_update, _caja_aviso("No se pudo importar el PDF.", [str(e)], "#c62828"), no_update
             fusion = {**actual, **{k: v.value for k, v in resultado.estado.items()}}
-            return fusion, _resumen_importacion(resultado)
+            return fusion, _resumen_importacion(resultado), no_update
         if quien == "btn-reiniciar":
-            return {}, ""
+            return {}, "", _sim_vacia()
         raise PreventUpdate
+
+    def _resultados(comp: Comparacion) -> list:
+        n = plan.nombre
+
+        def bloque(titulo, ids):
+            if not ids:
+                return None
+            return html.Div([html.B(titulo, style={"fontSize": "14px"}), *[
+                html.Div(f"{n(i)} ({i})", style={"fontSize": "14px", "margin": "2px 0 2px 12px"}) for i in ids]],
+                style={"margin": "8px 0"})
+
+        pa, pd = comp.pps_antes, comp.pps_despues
+        if pd["cumple"] and not pa["cumple"]:
+            pps = "PPS: ¡cumplirías el requisito!"
+        elif pd["cumple"]:
+            pps = "PPS: cumplís el requisito"
+        else:
+            pps = f"PPS: {pa['aprobadas']}/{pa['requeridas']} → {pd['aprobadas']}/{pd['requeridas']} (te faltarían {pd['faltan']})"
+        indicadores = [pps,
+                       f"Avance: {comp.aprobadas[0]} → {comp.aprobadas[1]} de {len(plan.materias)} aprobados",
+                       f"Camino crítico: {comp.camino[0]} → {comp.camino[1]} cuatrimestres"]
+        if not comp.hipotesis:
+            return [html.Div("Todavía no cambiaste nada. Elegí una materia en el mapa y probá otro estado.",
+                             style={"fontSize": "14px", "margin": "8px 0"})]
+        return [x for x in (
+            bloque("Podrías cursar", comp.se_habilitan),
+            bloque("Se validarían (pasan a contar como aprobadas)", comp.se_validan),
+            bloque("Podrías rendir el final de", comp.finales_nuevos),
+            bloque("Dejarían de estar disponibles o validadas", comp.retrocesos),
+        ) if x is not None] + [html.Div([html.Div(t, style={"fontSize": "14px", "margin": "2px 0"}) for t in indicadores],
+                                         style={"borderTop": "1px solid #dde3e8", "paddingTop": "8px", "marginTop": "8px"})]
+
+    @app.callback(
+        Output("btn-simular", "children"), Output("btn-sim-descartar", "style"), Output("btn-sim-confirmar", "style"),
+        Output("sim-ayuda", "children"), Output("sim-resultados", "children"),
+        Output("sim-caja", "className"), Output("mapa-caja", "className"), Output("sim-badge", "children"),
+        Input("estado", "data"), Input("sim", "data"))
+    def panel_simulacion(crudo, sim):
+        if not (sim or {}).get("activa"):
+            return ("Simular", OCULTO, OCULTO,
+                    "Probá cambios sin guardarlos y mirá qué se habilita, qué se valida y cuánto sube el contador de la PPS.",
+                    [], "mc-caja mc-sim", "mc-mapa", "")
+        real = a_estados(crudo)
+        hip = a_estados(sim.get("hip"))
+        comp = comparar(plan, real, hip)
+        simulado = {**real, **hip}
+        cambios = [html.Div(f"{plan.nombre(i)} ({i}): {NOMBRE_ESTADO[real.get(i, Estado.PENDIENTE)]} → {NOMBRE_ESTADO[simulado[i]]}",
+                            style={"fontSize": "14px", "margin": "2px 0 2px 12px"}) for i in comp.hipotesis]
+        resultados = ([html.B("Tus cambios de prueba", style={"fontSize": "14px"}), *cambios] if cambios else []) + _resultados(comp)
+        return ("Salir de la simulación", {**BOTON, "margin": "0 6px 6px 0"}, {**BOTON, "margin": "0 6px 6px 0", "fontWeight": 600},
+                "Modo simulación: elegí una materia y cambiale el estado. Nada se guarda hasta que confirmes.",
+                resultados, "mc-caja mc-sim mc-sim-activa", "mc-mapa mc-simulando", "SIMULACIÓN · no se guarda")
 
     @app.callback(Output("descarga", "data"), Input("btn-descargar", "n_clicks"),
                   State("estado", "data"), prevent_initial_call=True)
@@ -310,11 +444,13 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         datos = {"materias": {k: v.value for k, v in sorted(a_estados(crudo).items())}}
         return dcc.send_string(json.dumps(datos, indent=2, ensure_ascii=False) + "\n", "mi_avance.json")
 
-    @app.callback(Output("resumen-pps", "children"), Output("analisis", "children"), Input("estado", "data"))
-    def resumen(crudo):
-        sit = evaluar(plan, a_estados(crudo))
+    @app.callback(Output("resumen-pps", "children"), Output("analisis", "children"),
+                  Input("estado", "data"), Input("sim", "data"))
+    def resumen(crudo, sim):
+        sit = evaluar(plan, efectivo(crudo, sim))
         p = progreso_pps(plan, sit)
         n = plan.nombre
+        etiqueta_sim = " (simulación)" if (sim or {}).get("activa") else ""
 
         # --- contador de la PPS
         pct = 100 if not p["requeridas"] else min(100, round(100 * p["aprobadas"] / p["requeridas"]))
@@ -322,7 +458,6 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         if p["cumple"]:
             mensajes = [html.B("Cumple requisito para la PPS", style={"color": "#2e7d32", "fontSize": "16px"})]
         else:
-            mensajes = []
             if p["faltan"]:
                 mensajes.append(html.B(f"Te faltan {_plural(p['faltan'], 'materia', 'materias')} para la PPS",
                                        style={"fontSize": "16px"}))
@@ -330,12 +465,12 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                 mensajes.append(html.Div(f"Falta aprobar: {n(i)}", style={"fontSize": "14px", "color": "#c62828"}))
         total_aprobadas = sum(1 for s in sit.values() if s.cuenta_aprobada)
         tarjeta = [
-            html.Div(f"PPS: {p['aprobadas']}/{p['requeridas']} materias aprobadas", style={"fontSize": "14px", "color": GRIS}),
+            html.Div(f"PPS{etiqueta_sim}: {p['aprobadas']}/{p['requeridas']} materias aprobadas", style={"fontSize": "14px", "color": GRIS}),
             html.Div(html.Div(style={"width": f"{pct}%", "height": "100%", "background": "#2e7d32",
                                      "borderRadius": "4px"}),
                      style={"height": "8px", "background": "#e0e6ea", "borderRadius": "4px", "margin": "4px 0 8px"}),
             *mensajes,
-            html.Div(f"Avance total: {total_aprobadas} de {len(plan.materias)} espacios aprobados",
+            html.Div(f"Avance total{etiqueta_sim}: {total_aprobadas} de {len(plan.materias)} espacios aprobados",
                      style={"fontSize": "14px", "color": GRIS, "marginTop": "8px"}),
         ]
 

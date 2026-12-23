@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from .analisis import correlativas_indirectas, habilitadas_indirectas
 from .estado import Situacion, Visible
 from .plan import Materia, Plan
 
@@ -178,7 +179,8 @@ _COMPACTA = [   # vista de celular: letra más grande (los nodos se acercan en v
 
 
 def construir_stylesheet(plan: Plan, sit: dict[str, Situacion], seleccion: str | None = None,
-                         compacta: bool = False) -> list[dict]:
+                         compacta: bool = False, consecuencias: frozenset[str] | set[str] = frozenset(),
+                         hipotesis: frozenset[str] | set[str] = frozenset()) -> list[dict]:
     """Estilos según el estado calculado y la materia seleccionada.
 
     Las flechas están atenuadas; las de la materia seleccionada se resaltan.
@@ -195,7 +197,26 @@ def construir_stylesheet(plan: Plan, sit: dict[str, Situacion], seleccion: str |
                     "line-color": COLOR_FRENO, "target-arrow-color": COLOR_FRENO,
                     "line-style": "dashed", "opacity": 0.55, "width": 2}})
 
+    # simulación: en violeta lo que cambiaste, en amarillo lo que eso provoca
+    for i in consecuencias:
+        reglas.append({"selector": f'node[id = "{i}"]', "style": {
+            "underlay-color": "#fbc02d", "underlay-opacity": 0.65, "underlay-padding": 9,
+            "underlay-shape": "round-rectangle"}})
+    for i in hipotesis:
+        reglas.append({"selector": f'node[id = "{i}"]', "style": {
+            "underlay-color": "#8e24aa", "underlay-opacity": 0.55, "underlay-padding": 9,
+            "underlay-shape": "round-rectangle"}})
+
     if seleccion in plan.materias:
+        # indirectas: un resaltado más suave que las directas
+        for c in correlativas_indirectas(plan, seleccion):
+            reglas.append({"selector": f'node[id = "{c}"]', "style": {
+                "underlay-color": COLOR_PREVIA, "underlay-opacity": 0.14, "underlay-padding": 5,
+                "underlay-shape": "round-rectangle"}})
+        for h in habilitadas_indirectas(plan, seleccion):
+            reglas.append({"selector": f'node[id = "{h}"]', "style": {
+                "underlay-color": COLOR_HABILITA, "underlay-opacity": 0.14, "underlay-padding": 5,
+                "underlay-shape": "round-rectangle"}})
         resaltado = {"opacity": 1, "width": 3.5, "z-index": 10}
         reglas.append({"selector": f'edge[target = "{seleccion}"]', "style": {
             **resaltado, "line-color": COLOR_PREVIA, "target-arrow-color": COLOR_PREVIA}})

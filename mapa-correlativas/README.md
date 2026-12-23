@@ -10,7 +10,8 @@ Muestra de un vistazo qué podés cursar, qué final te está frenando y cuánto
 
 - Dibuja las materias y sus correlativas en tres vistas: **Cuadrícula** (por año y cuatrimestre), **Vertical** y **Grafo** automático.
 - Calcula la situación real de cada materia a partir de tu avance y la colorea.
-- Al hacer click en una materia resalta lo que necesita y lo que habilita, y te deja cambiar su estado.
+- Al hacer click en una materia resalta lo que necesita y lo que habilita, **directo e indirecto** (p. ej. Matemática D: directa Matemática C; indirectas Matemática A y B), y te deja cambiar su estado.
+- **Simulador «qué pasa si…»**: probás estados sin guardarlos y ves qué podrías cursar, qué se valida, qué finales se habilitan y cómo cambian el contador de la PPS y el camino crítico. Después descartás o confirmás.
 - Cuenta cuántas materias faltan para la **PPS** (13 aprobadas + Inglés).
 - Sugiere qué final conviene rendir primero, calcula el camino crítico y las materias que más habilitan.
 - **Se adapta al celular**: el panel pasa debajo del mapa, hay una vista vertical angosta y los botones son cómodos para el dedo.
@@ -72,8 +73,9 @@ app.py                      punto de entrada
 mapa_correlativas/
   plan.py                   carga y valida el plan (YAML) y arma el grafo
   estado.py                 estados y cálculo de la situación de cada materia
+  simulador.py              compara tu situación real con una hipotética («qué pasa si…»)
   importador.py             lee el PDF del SIU Guaraní y lo traduce a estados
-  analisis.py               disponibles, frenos, camino crítico, cuellos de botella
+  analisis.py               disponibles, frenos, camino crítico, cuellos de botella, correlativas indirectas
   vista.py                  posiciones, colores y estilos del grafo (sin Dash)
   interfaz.py               la web (Dash + Cytoscape)
   rutas.py                  rutas y estado inicial (según MAPA_ESTADO_INICIAL)
@@ -118,7 +120,7 @@ Al cargarlo se valida que no haya ciclos ni correlativas inexistentes. Las regla
 
 ## Pendiente
 
-Simulador de "qué pasa si apruebo X" y despliegue web.
+Exportar el mapa a imagen/PDF/Excel, un chequeo automático en GitHub (tests y `mypy` en cada push) y soporte para otras carreras.
 
 ## Licencia
 
