@@ -1,0 +1,48 @@
+# Chequeo automático: corre mypy y pytest en cada push y en cada pull request.
+# Este archivo tiene que estar en la RAÍZ del repositorio: .github/workflows/tests.yml
+name: Tests
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:          # permite correrlo a mano desde la pestaña Actions
+
+permissions:
+  contents: read
+
+concurrency:                  # si subís dos commits seguidos, cancela el chequeo viejo
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mapa-correlativas   # el proyecto vive en esta subcarpeta del repositorio
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false        # que una versión de Python que falle no corte las demás
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            mapa-correlativas/requirements.txt
+            mapa-correlativas/requirements-dev.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Chequeo de tipos (mypy)
+        run: python -m mypy mapa_correlativas app.py --ignore-missing-imports --check-untyped-defs
+
+      - name: Tests (pytest)
+        run: python -m pytest -q
