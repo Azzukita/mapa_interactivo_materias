@@ -22,14 +22,15 @@ const cy = {
   zoom: (v) => { if (v === undefined) return z; z = Math.max(v, minZ); },
   pan: (p) => { pan = p; log.push("pan"); },
   width: () => 360,
+  height: () => 500,
   elements: () => ({ boundingBox: () => ({ x1: -92, y1: 0, x2: 323, y2: 3421, w: 415, h: 3421 }) }),
-  getElementById: (id) => ({ empty: () => id !== "I306" }),
-  animate: (o, t) => log.push("animate:" + o.zoom + ":" + t.duration),
+  getElementById: (id) => ({ empty: () => id !== "I306", position: () => ({ x: 100, y: 200 }) }),
+  animate: (o, t) => log.push("animate:" + (o.zoom || "pan") + ":" + t.duration),
 };
 const listeners = {};
-global.window = { innerWidth: 390, addEventListener: (ev, fn) => { listeners[ev] = fn; },
+global.window = { innerWidth: 390, innerHeight: 760, addEventListener: (ev, fn) => { listeners[ev] = fn; },
                   dash_clientside: { no_update: "NO_UPDATE", callback_context: { triggered: [{ prop_id: "btn-ajustar.n_clicks" }] } } };
-global.document = { getElementById: (id) => id === "grafo" ? { _cyreg: { cy } } : { scrollIntoView: (o) => log.push("scroll:" + o.block) } };
+global.document = { getElementById: (id) => id === "grafo" ? { _cyreg: { cy } } : { classList: { add: (c) => log.push("abre:" + c) }, scrollIntoView: (o) => log.push("scroll:" + o.block) } };
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 """
 
@@ -51,10 +52,10 @@ def test_ajustar_normal_fija_zoom_minimo_adaptable():
 def test_ajustar_en_celular_ajusta_al_ancho_y_arranca_arriba():
     out = correr("mc.ajustar({ name: 'preset', fitAncho: true }, 1); await esperar(80);")
     assert not any(x.startswith("fit:") for x in out["log"])
-    assert out["z"] == pytest.approx((360 - 24) / 415)                     # entra justo en el ancho
+    assert out["z"] == pytest.approx(0.7 * (360 - 24) / 415)               # más alejado que el ancho completo
     assert out["pan"]["y"] == pytest.approx(12)                            # arriba del todo
     assert out["pan"]["x"] == pytest.approx((360 - 415 * out["z"]) / 2 + 92 * out["z"])
-    assert out["minZ"] == pytest.approx(out["z"] * 0.8)
+    assert out["minZ"] < out["z"] * 0.8                                      # se puede alejar más
 
 
 def test_centrar_solo_con_una_materia_valida():
@@ -67,8 +68,9 @@ def test_ancho_y_scroll_al_detalle_solo_en_celular():
       log.push("ancho:" + mc.ancho());
       mc.verDetalle({ id: 'I306' }); mc.verDetalle(null);
       window.innerWidth = 1400; mc.verDetalle({ id: 'I306' });
+      await esperar(80);
     """)
-    assert out["log"] == ["ancho:390", "scroll:nearest"]
+    assert out["log"] == ["ancho:390", "abre:mc-abierto", "scroll:start", "animate:pan:250"]
 
 
 def test_el_archivo_expone_las_funciones_que_usa_la_interfaz():

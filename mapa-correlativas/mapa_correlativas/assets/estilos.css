@@ -15,6 +15,9 @@ html, body { margin: 0; }
 .mc-caja { background: #fff; border: 1px solid #dde3e8; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
 #grafo { touch-action: none; }
 
+.mc-menu, .mc-cerrar, .mc-titulo-corto { display: none; }
+.mc-controles .mc-solo-celular { display: none; }
+
 /* simulador */
 .mc-sim-activa { border-left: 5px solid #f9a825; background: #fffdf3; }
 .mc-simulando { border: 3px solid #f9a825; }
@@ -31,17 +34,44 @@ html, body { margin: 0; }
   .mc-cabecera { gap: 8px; }
   .mc-cabecera h2 { font-size: 18px; flex-basis: 100%; }
   .mc-tabs { width: 100%; }
-  .mc-acciones { width: 100%; }
+  .mc-menu { display: block; width: 100%; background: #fff; border: 1px solid #90a4ae; border-radius: 6px; }
+  .mc-acciones { width: 100%; display: none; }
+  .mc-menu.mc-abierto + .mc-acciones { display: flex; }
   .mc-acciones > * { flex: 1 1 45%; }
   .mc-acciones button { width: 100%; }
   .mc-principal { flex-direction: column; align-items: stretch; gap: 8px; }
-  .mc-mapa { height: 58vh; flex: none; }
+  .mc-mapa { height: 72vh; flex: none; }
   .mc-lateral { width: 100%; max-height: none; overflow: visible; }
-  .mc-detalle { order: -2; }
+  #resumen-pps { order: -3; }
+  #analisis { order: -2; }
   .mc-sim { order: -1; }
-  .mc-controles { top: 8px; left: 8px; }
+  .mc-detalle { display: none; }
+  .mc-detalle.mc-abierto { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+                           max-height: 48vh; overflow-y: auto; margin: 0; border-radius: 16px 16px 0 0;
+                           box-shadow: 0 -4px 16px rgba(0,0,0,.2); }
+  .mc-cerrar { display: block; float: right; margin-left: 8px; }
+  .mc-controles { top: auto; bottom: 8px; left: 8px; }
   .mc-controles button { font-size: 13px !important; padding: 6px 8px !important; }
 }
 
 /* celular acostado: el mapa ocupa casi toda la pantalla */
+/* celular: encabezado compacto, botones con ícono, leyenda sobre el mapa y pantalla completa */
+@media (max-width: 820px) {
+  .mc-cabecera { position: relative; }
+  .mc-titulo-largo { display: none; }
+  .mc-titulo-corto { display: inline; }
+  .mc-cabecera h2 { padding-right: 52px; line-height: 40px; }
+  .mc-menu { position: absolute; top: 0; right: 0; width: 44px; height: 40px; padding: 0; font-size: 0; }
+  .mc-menu::before { content: "☰"; font-size: 20px; }
+  .mc-controles .mc-solo-celular { display: block; }
+  .mc-controles button { width: 40px; height: 40px; padding: 0 !important; font-size: 18px !important; }
+  #btn-ajustar, #btn-centrar { font-size: 0 !important; }
+  #btn-ajustar::before { content: "⤢"; font-size: 20px; }
+  #btn-centrar::before { content: "◎"; font-size: 20px; }
+  body.mc-ver-leyenda .mc-leyenda { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 30;
+                                    max-height: 60vh; overflow-y: auto; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+  body.mc-completa { overflow: hidden; }
+  body.mc-completa .mc-mapa { position: fixed; inset: 0; height: auto; margin: 0; z-index: 15; background: #fff; }
+}
+
 @media (max-height: 500px) and (max-width: 900px) { .mc-mapa { height: 85vh; } }

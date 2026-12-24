@@ -29,6 +29,7 @@ NOMBRE_ESTADO = {
     Estado.APROBADA: "Aprobada (final)",
 }
 PREFIJO_BOTON = "btn-e-"
+cyto.load_extra_layouts()      # sin esto la vista «Grafo» (dagre) no existe en el navegador
 
 ANCHO_MOVIL = 820   # px. Debe coincidir con el @media de assets/estilos.css y con assets/navegacion.js
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -164,12 +165,18 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         html.Div(id="js-detalle", hidden=True),
 
         html.Div(className="mc-cabecera", children=[
-            html.H2(f"Mapa de correlativas · {plan.carrera}"),
+            html.H2([
+                html.Span(f"Mapa de correlativas · {plan.carrera}", className="mc-titulo-largo"),
+                # celular: título corto con las iniciales de la carrera
+                html.Span("Correlativas · " + "".join(p[0] for p in plan.carrera.split() if p[0].isupper()),
+                          className="mc-titulo-corto"),
+            ]),
             dcc.Tabs(id="modo", value="grilla", parent_className="mc-tabs", mobile_breakpoint=0, children=[
                 dcc.Tab(label="Cuadrícula", value="grilla", style=estilo_tab, selected_style=estilo_tab_sel),
                 dcc.Tab(label="Vertical", value="vertical", style=estilo_tab, selected_style=estilo_tab_sel),
                 dcc.Tab(label="Grafo", value="grafo", style=estilo_tab, selected_style=estilo_tab_sel),
             ]),
+            html.Button("Mi avance ▾", id="btn-menu", className="mc-menu", title="Mi avance"),
             html.Div(className="mc-acciones", children=[
                 html.Button("Descargar mi avance", id="btn-descargar", style=BOTON),
                 dcc.Upload(id="subida-pdf", children=html.Button(
@@ -187,8 +194,13 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         html.Div(className="mc-principal", children=[
             html.Div(id="mapa-caja", className="mc-mapa", children=[
                 html.Div(className="mc-controles", children=[
-                    html.Button("Ajustar a pantalla", id="btn-ajustar", n_clicks=0, style=BOTON),
-                    html.Button("Centrar en la materia", id="btn-centrar", n_clicks=0, disabled=True, style=BOTON),
+                    html.Button("Ajustar a pantalla", id="btn-ajustar", n_clicks=0, style=BOTON, title="Ajustar a pantalla"),
+                    html.Button("Centrar en la materia", id="btn-centrar", n_clicks=0, disabled=True, style=BOTON,
+                                title="Centrar en la materia"),
+                    html.Button("⛶", id="btn-completo", className="mc-solo-celular", style=BOTON,
+                                title="Pantalla completa"),
+                    html.Button("?", id="btn-leyenda", className="mc-solo-celular", style=BOTON,
+                                title="Qué significa cada color"),
                 ]),
                 html.Div(id="sim-badge", className="mc-badge"),
                 cyto.Cytoscape(
@@ -211,6 +223,7 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                 ]),
                 html.Div(id="resumen-pps", className="mc-caja"),
                 html.Div(id="detalle-caja", className="mc-caja mc-detalle", children=[
+                    html.Button("Cerrar", id="btn-cerrar", className="mc-cerrar"),
                     html.H3(id="detalle-titulo", style={"margin": "0 0 8px", "fontSize": "18px"}),
                     html.Div(id="detalle-situacion", style={"fontSize": "14px", "marginBottom": "10px"}),
                     html.Div("Cambiar estado:", style={"fontSize": "14px", "color": GRIS, "marginBottom": "6px"}),
@@ -219,7 +232,7 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
                     html.Div(id="detalle-relaciones", style={"marginTop": "10px"}),
                 ]),
                 html.Div(id="analisis", className="mc-caja"),
-                html.Details(className="mc-caja", children=[
+                html.Details(id="leyenda", className="mc-caja mc-leyenda", children=[
                     html.Summary("Leyenda", style={"cursor": "pointer", "fontSize": "15px"}), *leyenda]),
             ]),
         ]),
@@ -227,9 +240,11 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
 
     # ------------------------------------------------------------ callbacks
     @app.callback(Output("grafo", "elements"), Output("grafo", "layout"), Input("modo", "value"),
-                  State("ancho", "data"), prevent_initial_call=True)
+                  Input("ancho", "data"), prevent_initial_call=True)
     def cambiar_modo(modo, ancho):
-        compacta = bool(ancho) and ancho <= ANCHO_MOVIL      # celular: vista vertical angosta
+        compacta = bool(ancho) and ancho <= ANCHO_MOVIL      # celular: las tres vistas cambian
+        if ctx.triggered_id == "ancho" and not compacta:
+            raise PreventUpdate
         return elementos(plan, modo, compacta), layout(plan, modo, compacta)
 
     # Código del navegador (assets/navegacion.js): zoom mínimo, botones del mapa y ajustes para celular.
@@ -246,14 +261,14 @@ def crear_app(ruta_plan: Path = RUTA_PLAN, ruta_estado: Path | None = None) -> D
         return (nodo or {}).get("id") not in plan.materias
 
     @app.callback(Output("grafo", "stylesheet"), Input("estado", "data"), Input("sim", "data"),
-                  Input("grafo", "tapNodeData"), Input("modo", "value"), State("ancho", "data"))
+                  Input("grafo", "tapNodeData"), Input("modo", "value"), Input("ancho", "data"))
     def estilos(crudo, sim, nodo, modo, ancho):
         real = a_estados(crudo)
         simulando = bool((sim or {}).get("activa"))
         hip = a_estados((sim or {}).get("hip")) if simulando else {}
         comp = comparar(plan, real, hip)
         sit = evaluar(plan, {**real, **hip})
-        compacta = modo == "vertical" and bool(ancho) and ancho <= ANCHO_MOVIL
+        compacta = bool(ancho) and ancho <= ANCHO_MOVIL
         return construir_stylesheet(
             plan, sit, (nodo or {}).get("id"), compacta,
             consecuencias=comp.cambian - set(comp.hipotesis) if simulando else frozenset(),

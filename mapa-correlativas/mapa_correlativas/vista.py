@@ -114,8 +114,9 @@ def posiciones_grilla(plan: Plan, vertical: bool = False, compacta: bool = False
     vertical=True: es una fila (flechas hacia abajo); entra mejor en pantallas angostas.
     """
     columnas = columnas_grilla(plan)
-    if compacta:
+    if compacta and vertical:
         return _posiciones_compactas(columnas)
+    ancho_col, alto_fila = (ANCHO_COL_COMPACTA + 15, ALTO_FILA_COMPACTA) if compacta else (ANCHO_COL, ALTO_FILA)
     alto = max(len(ms) for _, ms in columnas)
     pos, encabezados = {}, []
     for c, (titulo, ms) in enumerate(columnas):
@@ -124,10 +125,10 @@ def posiciones_grilla(plan: Plan, vertical: bool = False, compacta: bool = False
             if vertical:
                 pos[m.id] = {"x": (r + desfase) * ANCHO_COL, "y": c * ALTO_FILA_V}
             else:
-                pos[m.id] = {"x": c * ANCHO_COL, "y": (r + desfase) * ALTO_FILA}
+                pos[m.id] = {"x": c * ancho_col, "y": (r + desfase) * alto_fila}
         hid = f"encabezado_{c}"
         pos[hid] = ({"x": -1.15 * ANCHO_COL, "y": c * ALTO_FILA_V} if vertical
-                    else {"x": c * ANCHO_COL, "y": -0.9 * ALTO_FILA})
+                    else {"x": c * ancho_col, "y": -0.9 * alto_fila})
         encabezados.append(_encabezado(c, titulo))
     return pos, encabezados
 
@@ -136,18 +137,21 @@ def posiciones_grilla(plan: Plan, vertical: bool = False, compacta: bool = False
 def elementos(plan: Plan, modo: str, compacta: bool = False) -> list[dict]:
     nodos = [{"data": {"id": m.id, "label": f"{m.id}\n{m.nombre}"}} for m in plan.materias.values()]
     aristas = [{"data": {"id": f"{u}->{v}", "source": u, "target": v}} for u, v in plan.grafo.edges]
-    extra = (posiciones_grilla(plan, modo == "vertical", compacta and modo == "vertical")[1]
+    extra = (posiciones_grilla(plan, modo == "vertical", compacta)[1]
              if modo in ("grilla", "vertical") else [])
     return extra + nodos + aristas
 
 
 def layout(plan: Plan, modo: str, compacta: bool = False) -> dict:
     if modo in ("grilla", "vertical"):
-        compacta = compacta and modo == "vertical"
         pos = posiciones_grilla(plan, modo == "vertical", compacta)[0]
         # fitAncho: la vista de celular es larga y angosta, se ajusta al ancho (lo lee assets en navegacion.py)
-        return {"name": "preset", "positions": pos, "fit": not compacta, "padding": 30, "fitAncho": compacta}
-    return {"name": "dagre", "rankDir": "LR", "nodeSep": 25, "rankSep": 100, "fit": True, "padding": 30}
+        # celular: Vertical se ajusta al ancho; Cuadrícula abre ampliada en el comienzo (lo lee navegacion.js)
+        ancho = compacta and modo == "vertical"
+        return {"name": "preset", "positions": pos, "fit": not compacta, "padding": 30,
+                "fitAncho": ancho, "inicio": compacta and not ancho}
+    return {"name": "dagre", "rankDir": "LR", "nodeSep": 15 if compacta else 25,
+            "rankSep": 60 if compacta else 100, "fit": not compacta, "padding": 30, "inicio": compacta}
 
 
 # ------------------------------------------------------------------ estilos

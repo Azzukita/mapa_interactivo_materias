@@ -61,7 +61,8 @@ def test_la_letra_de_la_vista_de_celular_es_mas_grande(app):
     def tamanios(modo, ancho):
         return {x["style"].get("font-size") for x in _estilos(app, {}, None, modo, ancho) if "font-size" in x["style"]}
     assert 16 in tamanios("vertical", 390)
-    assert 16 not in tamanios("vertical", 1400) and 16 not in tamanios("grilla", 390)
+    assert 16 in tamanios("grilla", 390) and 16 in tamanios("grafo", 390)
+    assert 16 not in tamanios("vertical", 1400) and 16 not in tamanios("grilla", 1400)
 
 
 # ------------------------------------------------------------------ cambios de estado
